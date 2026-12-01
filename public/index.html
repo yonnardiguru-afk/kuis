@@ -211,7 +211,7 @@ function rekap(){app.className='w';
   <button class="p" id="am">Ambil hasil dari server</button>
   <label style="display:flex;gap:.5rem;align-items:center"><input type="checkbox" id="au" style="width:auto;margin:0"> Perbarui otomatis tiap 15 detik</label>
   <button id="hg">Hitung dari pesan WhatsApp (cadangan)</button>
-  <button id="hp" class="s no">Hapus data ujian ini dari server</button><div id="hs"></div><a href="${location.pathname}" onclick="setTimeout(()=>location.reload())"><button>Kembali ke pembuat ujian</button></a>`;
+  <button id="hp" class="s no">Hapus data ujian ini dari server</button><div id="hs"></div><button onclick="history.replaceState(null,'',location.pathname);location.reload()">Kembali ke pembuat ujian</button>`;
   app.addEventListener('input',()=>store('kk-lap',JSON.stringify({s:$('#ls').value,k:$('#lk2').value,m:$('#lm').value,g:$('#lg').value})));
   let ar=null,lastSig='';
   const ambil=async auto=>{const out=$('#hs');let D;
