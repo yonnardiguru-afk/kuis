@@ -1,0 +1,42 @@
+KUISKU REV5 - CARA PASANG (GitHub + Netlify)
+=============================================
+
+Isi proyek (jangan diubah susunannya):
+  public/index.html            aplikasi KuisKu
+  netlify/functions/api.mjs    server kecil penerima hasil siswa
+  netlify.toml                 pengaturan Netlify
+  package.json                 daftar paket yang dibutuhkan server
+
+A. SIAPKAN GITHUB (sekali saja)
+1. Buat akun gratis di github.com, lalu klik "New repository".
+2. Beri nama, misalnya kuisku. Pilih Private (disarankan). Klik "Create repository".
+3. Di halaman repositori, klik "uploading an existing file".
+4. Ekstrak zip ini dulu. Buka folder hasil ekstrak, pilih SEMUA isinya
+   (folder public, folder netlify, netlify.toml, package.json, .gitignore, PETUNJUK.txt),
+   lalu seret ke halaman GitHub. Pastikan folder public dan netlify ikut terunggah
+   beserta isinya.
+5. Klik "Commit changes".
+
+B. HUBUNGKAN KE NETLIFY
+1. Di Netlify: Add new project > Import an existing project > GitHub.
+2. Pilih repositori kuisku. Biarkan pengaturan bawaan (netlify.toml sudah mengatur
+   folder publish dan folder fungsi). Klik Deploy.
+3. Tunggu sampai statusnya Published.
+
+C. UJI
+1. Buka  alamat-situs/api/ping  -> harus muncul {"ok":true}
+2. Buka alamat-situs, buat ujian 2-3 soal, tekan "Periksa dan buat link".
+   Harus muncul tulisan hijau "Rekap otomatis aktif".
+3. Buka link ujian di HP, kerjakan, kumpulkan. Harus muncul "Hasil sudah terkirim ke guru".
+4. Di HP guru, buka halaman rekap lalu tekan "Ambil hasil dari server".
+
+MEMPERBARUI NANTI
+Di GitHub, buka berkas yang ingin diganti (mis. public/index.html), klik ikon pensil
+atau "Add file > Upload files", lalu Commit. Netlify otomatis memasang ulang.
+
+PENTING
+- Kunci guru tersimpan di browser HP yang dipakai membuat ujian. Jika ganti HP,
+  salin lewat tombol "Kunci guru" di Riwayat ujian.
+- Data siswa di server otomatis dihapus setelah 90 hari. Guru juga bisa menghapusnya
+  lewat tombol di halaman rekap.
+- Link ujian masih memuat kunci jawaban. Cocok untuk ulangan harian dan latihan.
