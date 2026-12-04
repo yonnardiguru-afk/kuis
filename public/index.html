@@ -48,9 +48,9 @@ function bersih(d){ // semua isi link dianggap tidak tepercaya
   if(!d||!Array.isArray(d.s))throw 0;
   const n=(v,a,b,df)=>{v=Math.round(+v);return v>=a&&v<=b?v:df},S=x=>String(x??'');
   const s=d.s.slice(0,100).map(q=>{const e=q.e?1:0;
-    if(e)return{t:S(q.t).slice(0,1000),e:1,o:[],k:S(q.k).slice(0,300),p:S(q.p).slice(0,600),tp:S(q.tp).replace(/[^\w.\- ]/g,'').slice(0,30),lv:n(q.lv,0,6,0)};
+    if(e)return null;
     const o=(Array.isArray(q.o)?q.o:[]).slice(0,5).map(x=>S(x).slice(0,300));
-    return{t:S(q.t).slice(0,1000),o,k:n(q.k,0,o.length-1,-1),p:S(q.p).slice(0,600),tp:S(q.tp).replace(/[^\w.\- ]/g,'').slice(0,30),lv:n(q.lv,0,6,0)}}).filter(q=>q.t&&(q.e||(q.o.length>1&&q.k>=0)));
+    return{t:S(q.t).slice(0,1000),o,bs:q.bs&&o.length===2?1:0,k:n(q.k,0,o.length-1,-1),p:S(q.p).slice(0,600),tp:S(q.tp).replace(/[^\w.\- ]/g,'').slice(0,30),lv:n(q.lv,0,6,0)}}).filter(q=>q&&q.t&&q.o.length>1&&q.k>=0);
   if(!s.length)throw 0;
   return{id:S(d.id).replace(/[^a-z0-9]/g,'').slice(0,16),j:S(d.j||'Ujian').slice(0,120),kkm:n(d.kkm,0,100,70),dur:n(d.dur,0,600,0),tt:n(d.tt,0,9e12,0),wa:S(d.wa).replace(/\D/g,'').slice(0,16),
     sis:(Array.isArray(d.sis)?d.sis:[]).slice(0,80).map(x=>S(x).replace(/\|/g,'/').slice(0,60)).filter(Boolean),s}}
@@ -58,9 +58,10 @@ function bersih(d){ // semua isi link dianggap tidak tepercaya
 /* ---- parser ketat: mengembalikan soal valid + daftar galat ---- */
 function parse(raw){const ok=[],err=[];
   raw.split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean).forEach((b,i)=>{
-    const t=[],o=[];let kr='',p='',e=0,m,tp='',lv=0;
+    const t=[],o=[];let kr='',p='',e=0,bs=0,m,tp='',lv=0;
     for(const l of b.split('\n').map(x=>x.trim()).filter(Boolean)){
-      if(/^(?:(?:tipe|jenis)\s*[:=]\s*)?essay$/i.test(l))e=1;
+      if(/^(?:tipe|jenis)\s*[:=]\s*(?:benar\s*[\/\- ]?\s*salah|b\s*\/\s*s|bs)$/i.test(l))bs=1;
+      else if(/^(?:(?:tipe|jenis)\s*[:=]\s*)?essay$/i.test(l))e=1;
       else if(m=l.match(/^kunci\s*[:=]\s*(.+)/i))kr=m[1].trim();
       else if(m=l.match(/^pembahasan\s*[:=]\s*(.+)/i))p=m[1];
       else if(m=l.match(/^tp\s*[:=]\s*(.+)/i))tp=m[1].trim().toUpperCase().replace(/[^\w.\- ]/g,'').slice(0,30);
@@ -70,36 +71,46 @@ function parse(raw){const ok=[],err=[];
     }
     const no=`Soal ke-${i+1}${t[0]?` ("${t[0].slice(0,28)}…")`:''}: `;
     if(!t.length)return err.push(no+'tidak ada pertanyaan.');
-    if(e)return ok.push({t:t.join(' '),e:1,o:[],k:kr,p,tp,lv});
+    if(e)return err.push(no+'jenis essay sudah tidak didukung. Gunakan pilihan ganda atau benar/salah.');
+    if(bs){const kk=/^(b|benar|true)$/i.test(kr)?0:/^(s|salah|false)$/i.test(kr)?1:-1;
+      if(kk<0)return err.push(no+'untuk soal benar/salah, tulis Kunci: Benar atau Kunci: Salah.');
+      return ok.push({t:t.join(' '),o:['Benar','Salah'],k:kk,p,tp,lv,bs:1})}
     if(o.length<2)return err.push(no+'minimal 2 pilihan (A. B. C. ...).');
     const k=/^[A-E][.)]?$/i.test(kr)?L.indexOf(kr[0].toUpperCase()):-1;
     if(k<0||k>=o.length)return err.push(no+'baris Kunci harus berupa huruf pilihan yang ada, contoh: Kunci: B');
     ok.push({t:t.join(' '),o,k,p,tp,lv});
   });return{ok,err}}
+async function bacaD(h){ // link pendek (#k=kode) diambil dari server; link panjang lama tetap didukung
+  const m=h.match(/^#k=([a-z0-9]{6,16})$/);
+  if(m){const id=m[1];let d;
+    try{const r=await fetch('/api/buka',{method:'POST',body:JSON.stringify({id})});if(!r.ok)throw 0;d=(await r.json()).d;store('kk-d-'+id,JSON.stringify(d))}
+    catch{try{d=JSON.parse(store('kk-d-'+id))}catch{}}
+    if(!d)throw 0;return bersih({...d,id})}
+  return bersih(await unpack(h))}
 const toTxt=D=>D.s.map((q,i)=>`${i+1}. ${q.t}\n`+(q.e?`Tipe: essay\nKunci: ${q.k}`:q.o.map((o,n)=>`${L[n]}. ${o}`).join('\n')+`\nKunci: ${L[q.k]}`)+(q.tp?`\nTP: ${q.tp}`:'')+(q.lv?`\nLevel: C${q.lv}`:'')+(q.p?`\nPembahasan: ${q.p}`:'')).join('\n\n');
 
 /* ============ GURU ============ */
 const FLD=['j','sis','kkm','dur','tt','wa'];
 let C=[];
 const padO=o=>{o=Array.isArray(o)?o.slice(0,5).map(String):[];while(o.length<4)o.push('');return o};
-const kosongK=()=>({t:'',o:['','','',''],k:0,e:0,kk:'',tp:'',lv:0,p:''});
-const fixC=c=>({...kosongK(),...c,o:padO(c.o),k:+c.k||0,e:c.e?1:0,lv:+c.lv||0,t:String(c.t||''),kk:String(c.kk||''),tp:String(c.tp||''),p:String(c.p||'')});
-const dariS=q=>fixC({t:q.t,o:q.e?[]:q.o,k:q.e?0:q.k,e:q.e,kk:q.e?q.k:'',tp:q.tp,lv:q.lv,p:q.p});
+const kosongK=()=>({t:'',o:['','','',''],k:0,e:0,bs:0,kk:'',tp:'',lv:0,p:''});
+const fixC=c=>({...kosongK(),...c,o:padO(c.o),k:+c.k||0,bs:c.bs?1:0,e:0,lv:+c.lv||0,t:String(c.t||''),kk:String(c.kk||''),tp:String(c.tp||''),p:String(c.p||'')});
+const dariS=q=>fixC({t:q.t,o:q.bs?[]:q.o,k:q.k,bs:q.bs,tp:q.tp,lv:q.lv,p:q.p});
 const adaIsi=c=>c.t.trim()||c.o.some(x=>x.trim());
 const sebaris=x=>String(x).replace(/\s*\n\s*/g,' ').trim();
 function kTxt(C){const pos=[],blk=[];
   C.forEach((c,ci)=>{if(!adaIsi(c))return;pos.push(ci);const x=[sebaris(c.t)];
-    if(c.e){x.push('Tipe: essay');if(c.kk.trim())x.push('Kunci: '+sebaris(c.kk))}
+    if(c.bs){x.push('Tipe: benar/salah','Kunci: '+(c.k===1?'Salah':'Benar'))}
     else{const ix=[];c.o.forEach((o,i)=>{if(o.trim())ix.push(i)});ix.forEach((i,n)=>x.push(L[n]+'. '+sebaris(c.o[i])));x.push('Kunci: '+(ix.includes(c.k)?L[ix.indexOf(c.k)]:'-'))}
     if(c.tp.trim())x.push('TP: '+sebaris(c.tp));if(c.lv)x.push('Level: C'+c.lv);if(c.p.trim())x.push('Pembahasan: '+sebaris(c.p));
     blk.push(x.join('\n'))});
   return{txt:blk.join('\n\n'),pos}}
 const rwGet=()=>{try{return JSON.parse(store('kk-riwayat'))||[]}catch{return[]}};
 const rwSet=a=>store('kk-riwayat',JSON.stringify(a.slice(0,30)));
-function kartuH(){return C.map((c,i)=>`<div class="k" data-c="${i}"><div class="row" style="align-items:center;flex-wrap:wrap"><b>Soal ${i+1}</b><select data-f="e" aria-label="Jenis soal"><option value="0" ${c.e?'':'selected'}>Pilihan ganda</option><option value="1" ${c.e?'selected':''}>Essay</option></select>
+function kartuH(){return C.map((c,i)=>`<div class="k" data-c="${i}"><div class="row" style="align-items:center;flex-wrap:wrap"><b>Soal ${i+1}</b><select data-f="bs" aria-label="Jenis soal"><option value="0" ${c.bs?'':'selected'}>Pilihan ganda</option><option value="1" ${c.bs?'selected':''}>Benar/Salah</option></select>
 <button class="s" data-a="up" ${i?'':'disabled'} aria-label="Naikkan soal">▲</button><button class="s" data-a="dn" ${i<C.length-1?'':'disabled'} aria-label="Turunkan soal">▼</button><button class="s" data-a="dup">Duplikat</button><button class="s no" data-a="del">Hapus</button></div>
 <label>Pertanyaan<textarea data-f="t" rows="2">${esc(c.t)}</textarea></label>
-${c.e?`<label>Kata kunci jawaban (pisahkan dengan koma)<input data-f="kk" value="${esc(c.kk)}"></label>`:c.o.map((o,j)=>`<div class="row" style="align-items:center"><input type="radio" name="k${i}" data-f="k" value="${j}" ${c.k===j?'checked':''} aria-label="Jadikan ${L[j]} sebagai kunci" style="width:1.4rem;height:1.4rem;flex:none;margin:0"><input data-f="o${j}" placeholder="Pilihan ${L[j]}" aria-label="Pilihan ${L[j]}" value="${esc(o)}"></div>`).join('')+`<p class="m" style="margin:.2rem 0">Pilih bulatan di samping pilihan yang menjadi kunci. ${c.o.length<5?'<button class="s" data-a="pe">+ Pilihan E</button>':''}</p>`}
+${c.bs?`<div class="row" role="radiogroup" aria-label="Kunci benar atau salah"><label style="display:flex;gap:.4rem;align-items:center"><input type="radio" name="k${i}" data-f="k" value="0" ${c.k===0?'checked':''} style="width:1.4rem;height:1.4rem;margin:0"> Pernyataan ini <b>Benar</b></label><label style="display:flex;gap:.4rem;align-items:center"><input type="radio" name="k${i}" data-f="k" value="1" ${c.k===1?'checked':''} style="width:1.4rem;height:1.4rem;margin:0"> Pernyataan ini <b>Salah</b></label></div>`:c.o.map((o,j)=>`<div class="row" style="align-items:center"><input type="radio" name="k${i}" data-f="k" value="${j}" ${c.k===j?'checked':''} aria-label="Jadikan ${L[j]} sebagai kunci" style="width:1.4rem;height:1.4rem;flex:none;margin:0"><input data-f="o${j}" placeholder="Pilihan ${L[j]}" aria-label="Pilihan ${L[j]}" value="${esc(o)}"></div>`).join('')+`<p class="m" style="margin:.2rem 0">Pilih bulatan di samping pilihan yang menjadi kunci. ${c.o.length<5?'<button class="s" data-a="pe">+ Pilihan E</button>':''}</p>`}
 <div class="row"><input data-f="tp" placeholder="TP, mis. IPA-7.2 (opsional)" aria-label="Tujuan Pembelajaran" value="${esc(c.tp)}"><select data-f="lv" aria-label="Level kognitif"><option value="0">Level</option>${[1,2,3,4,5,6].map(n=>`<option value="${n}" ${c.lv===n?'selected':''}>C${n}</option>`).join('')}</select></div>
 <input data-f="p" placeholder="Pembahasan (opsional)" aria-label="Pembahasan" value="${esc(c.p)}"></div>`).join('')}
 function guru(){
@@ -113,7 +124,7 @@ function guru(){
   <label>Ditutup pada (boleh kosong)<input id="tt" type="datetime-local" value="${v('tt')}"></label>
   <label>No. WhatsApp guru untuk terima hasil (contoh 628123456789)<input id="wa" inputmode="numeric" value="${v('wa')}"></label>
   <h2>Soal</h2><div id="kt"></div><button id="ad">+ Tambah soal</button>
-  <details class="k"><summary>Tempel banyak soal dari teks</summary><textarea id="tx" rows="8" placeholder="1. Ibu kota Indonesia?&#10;A. Bandung&#10;B. Jakarta&#10;Kunci: B&#10;TP: IPS-7.1&#10;Level: C1&#10;Pembahasan: ...&#10;&#10;2. ..."></textarea><button id="pt">Tambahkan ke daftar soal</button><div id="pe"></div><p class="m">Pisahkan tiap soal dengan satu baris kosong. Essay: baris "Tipe: essay" dan "Kunci: kata kunci".</p></details>
+  <details class="k"><summary>Tempel banyak soal dari teks</summary><textarea id="tx" rows="8" placeholder="1. Ibu kota Indonesia?&#10;A. Bandung&#10;B. Jakarta&#10;Kunci: B&#10;TP: IPS-7.1&#10;Level: C1&#10;Pembahasan: ...&#10;&#10;2. ..."></textarea><button id="pt">Tambahkan ke daftar soal</button><div id="pe"></div><p class="m">Pisahkan tiap soal dengan satu baris kosong. Benar/salah: tulis baris "Tipe: benar/salah", lalu "Kunci: Benar" atau "Kunci: Salah" (tanpa pilihan A, B).</p></details>
   <button class="p" id="b">Periksa dan buat link</button><div id="o"></div>
   <h2>Riwayat ujian</h2><div id="rw"></div>
   <details class="k"><summary>Muat ujian dari link</summary><input id="old" placeholder="Tempel link ujian"><button id="ld">Muat ke form</button></details>
@@ -125,7 +136,7 @@ function guru(){
   kt.addEventListener('input',e=>{const d=e.target.closest('[data-c]'),f=e.target.dataset.f;if(!d||!f)return;const c=C[+d.dataset.c],x=e.target.value;
     if(f==='t')c.t=x;else if(f==='kk')c.kk=x;else if(f==='tp')c.tp=x;else if(f==='p')c.p=x;else if(/^o\d$/.test(f))c.o[+f[1]]=x});
   kt.addEventListener('change',e=>{const d=e.target.closest('[data-c]'),f=e.target.dataset.f;if(!d||!f)return;const c=C[+d.dataset.c];
-    if(f==='e'){c.e=+e.target.value;draw()}else if(f==='lv')c.lv=+e.target.value;else if(f==='k')c.k=+e.target.value;simpan()});
+    if(f==='bs'){c.bs=+e.target.value;if(c.bs&&c.k>1)c.k=0;draw()}else if(f==='lv')c.lv=+e.target.value;else if(f==='k')c.k=+e.target.value;simpan()});
   kt.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const i=+b.closest('[data-c]').dataset.c,a=b.dataset.a;
     if(a==='del'){if(!confirm(`Hapus soal ${i+1}?`))return;C.splice(i,1);if(!C.length)C.push(kosongK())}
     else if(a==='dup')C.splice(i+1,0,JSON.parse(JSON.stringify(C[i])));
@@ -138,28 +149,28 @@ function guru(){
   const muat=(d,salin)=>{$('#j').value=d.j+(salin?' (salinan)':'');$('#sis').value=d.sis.join('\n');$('#kkm').value=d.kkm;$('#dur').value=d.dur;$('#wa').value=d.wa;
     $('#tt').value=d.tt?new Date(d.tt-new Date(d.tt).getTimezoneOffset()*6e4).toISOString().slice(0,16):'';C=d.s.map(dariS);draw();
     $('#o').innerHTML='<p class="ok">Ujian dimuat ke form. Ubah seperlunya lalu buat link baru.</p>';scrollTo(0,0)};
-  $('#ld').onclick=async()=>{try{muat(bersih(await unpack(new URL($('#old').value.trim()).hash)))}catch{$('#o').innerHTML='<p class="no" role="alert">Link tidak terbaca.</p>'}};
+  $('#ld').onclick=async()=>{try{muat(await bacaD(new URL($('#old').value.trim()).hash))}catch{$('#o').innerHTML='<p class="no" role="alert">Link tidak terbaca.</p>'}};
   function rwDraw(){const a=rwGet();$('#rw').innerHTML=a.length?a.map((h,i)=>`<div class="k"><b>${esc(h.j)}</b><br><span class="m">${esc(new Date(h.tgl).toLocaleDateString('id-ID',{dateStyle:'medium'}))} · ${h.n} soal</span><div class="row" style="flex-wrap:wrap"><button class="s" data-r="salin" data-i="${i}">Salin link</button><button class="s" data-r="edit" data-i="${i}">Edit</button><button class="s" data-r="dup" data-i="${i}">Duplikat</button><button class="s" data-r="rekap" data-i="${i}">Rekap</button>${h.id?`<button class="s" data-r="kunci" data-i="${i}">Kunci guru</button>`:''}<button class="s no" data-r="hapus" data-i="${i}">Hapus</button></div></div>`).join(''):'<p class="m">Belum ada ujian. Ujian yang Anda buat tersimpan di sini (hanya di HP ini).</p>'}
   $('#rw').onclick=async e=>{const b=e.target.closest('[data-r]');if(!b)return;const a=rwGet(),i=+b.dataset.i,h=a[i];if(!h)return;
     if(b.dataset.r==='hapus'){if(confirm(`Hapus "${h.j}" dari riwayat? Link yang sudah dibagikan tetap bisa dipakai siswa.`)){a.splice(i,1);rwSet(a);rwDraw()}}
     else if(b.dataset.r==='salin'){try{await navigator.clipboard.writeText(h.link);b.textContent='Tersalin ✓'}catch{prompt('Salin link ini:',h.link)}}
     else if(b.dataset.r==='rekap'){store('kk-last',h.link);location.hash='#rekap';location.reload()}
     else if(b.dataset.r==='kunci'){const t=store('kk-tk-'+h.id)||'';try{await navigator.clipboard.writeText(t);b.textContent='Tersalin ✓'}catch{prompt('Kunci guru (simpan, jangan dibagikan ke siswa):',t)}}
-    else{try{muat(bersih(await unpack(new URL(h.link).hash)),b.dataset.r==='dup')}catch{alert('Link tidak terbaca.')}}};
+    else{try{muat(await bacaD(new URL(h.lp||h.link).hash),b.dataset.r==='dup')}catch{alert('Link tidak terbaca.')}}};
   rwDraw();
   async function buat(s){
     const D={j:$('#j').value.trim(),kkm:+$('#kkm').value||70,dur:+$('#dur').value||0,tt:$('#tt').value?new Date($('#tt').value).getTime():0,wa:$('#wa').value.replace(/\D/g,''),
       sis:[...new Set($('#sis').value.split('\n').map(x=>x.trim()).filter(Boolean))],s};
     const rnd=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>'abcdefghijklmnopqrstuvwxyz0123456789'[x%36]).join('');
-    let aktif=false;{const id=rnd(10),tk=rnd(32);try{const r=await fetch('/api/daftar',{method:'POST',body:JSON.stringify({id,tk})});if(r.ok){D.id=id;store('kk-tk-'+id,tk);aktif=true}}catch{}}
-    const link=location.href.split('#')[0]+await pack(D);store('kk-last',link);
-    rwSet([{j:D.j,tgl:Date.now(),n:s.length,link,id:D.id||''},...rwGet().filter(h=>h.link!==link)]);rwDraw();
-    $('#o').innerHTML=`<p class="ok"><b>${s.length} soal siap (${s.filter(x=>x.e).length} essay).</b> Link juga tersimpan di Riwayat ujian. ${aktif?'<span class="ok">Rekap otomatis aktif: hasil siswa masuk sendiri ke halaman rekap.</span>':'<span class="w">Rekap otomatis tidak aktif (server tidak terjangkau). Hasil tetap bisa dikirim lewat WhatsApp.</span>'} Bagikan ke siswa:</p>
+    let aktif=false;{const id=rnd(10),tk=rnd(32);try{const r=await fetch('/api/daftar',{method:'POST',body:JSON.stringify({id,tk,d:D})});if(r.ok){D.id=id;store('kk-tk-'+id,tk);aktif=true}}catch{}}
+    const panjang=location.href.split('#')[0]+await pack(D),link=aktif?location.href.split('#')[0]+'#k='+D.id:panjang;store('kk-last',link);
+    rwSet([{j:D.j,tgl:Date.now(),n:s.length,link,lp:panjang,id:D.id||''},...rwGet().filter(h=>h.link!==link)]);rwDraw();
+    $('#o').innerHTML=`<p class="ok"><b>${s.length} soal siap (${s.filter(x=>x.bs).length} benar/salah).</b> Link juga tersimpan di Riwayat ujian. ${aktif?'<span class="ok">Rekap otomatis aktif: hasil siswa masuk sendiri ke halaman rekap.</span>':'<span class="w">Rekap otomatis tidak aktif (server tidak terjangkau). Hasil tetap bisa dikirim lewat WhatsApp.</span>'} Bagikan ke siswa:</p>
     <input id="ln" readonly value="${esc(link)}">
     <div class="row"><button id="sl">Salin link</button><a id="wk" style="flex:1"><button class="p">Kirim ke kelas</button></a></div>
     <a href="${esc(link)}" target="_blank"><button>Coba sebagai siswa</button></a>
     <div id="qr"></div>
-    <details class="k"><summary>Pratinjau soal yang terbaca</summary>${s.map((q,i)=>`<p>${i+1}. ${esc(q.t.slice(0,70))} <span class="m">${q.e?'(essay)':'kunci '+L[q.k]}${q.tp?' · '+esc(q.tp):''}${q.lv?' · C'+q.lv:''}</span></p>`).join('')}</details>
+    <details class="k"><summary>Pratinjau soal yang terbaca</summary>${s.map((q,i)=>`<p>${i+1}. ${esc(q.t.slice(0,70))} <span class="m">${q.bs?'(benar/salah) kunci '+(q.k?'Salah':'Benar'):'kunci '+L[q.k]}${q.tp?' · '+esc(q.tp):''}${q.lv?' · C'+q.lv:''}</span></p>`).join('')}</details>
     <p class="m">Link berisi soal dan kunci jawaban, jadi cocok untuk ulangan harian dan latihan, bukan ujian bernilai tinggi.</p>`;
     qr(link);$('#wk').href='https://wa.me/?text='+encodeURIComponent(`Kerjakan ujian "${D.j}":\n${link}`);
     $('#sl').onclick=async e=>{try{await navigator.clipboard.writeText(link);e.target.textContent='Tersalin ✓'}catch{$('#ln').select()}};
@@ -215,7 +226,7 @@ function rekap(){app.className='w';
   app.addEventListener('input',()=>store('kk-lap',JSON.stringify({s:$('#ls').value,k:$('#lk2').value,m:$('#lm').value,g:$('#lg').value})));
   let ar=null,lastSig='';
   const ambil=async auto=>{const out=$('#hs');let D;
-    try{D=bersih(await unpack(new URL($('#lk').value.trim()).hash))}catch{out.innerHTML='<p class="no" role="alert">Link ujian tidak terbaca.</p>';return}
+    try{D=await bacaD(new URL($('#lk').value.trim()).hash)}catch{out.innerHTML='<p class="no" role="alert">Link ujian tidak terbaca.</p>';return}
     if(!D.id){out.innerHTML='<p class="w">Ujian ini dibuat tanpa rekap otomatis. Gunakan tempel pesan WhatsApp.</p>';return}
     const tk=$('#tk').value.trim()||store('kk-tk-'+D.id)||'';$('#tk').value=tk;
     try{const r=await fetch('/api/ambil',{method:'POST',body:JSON.stringify({id:D.id,tk})});
@@ -227,12 +238,12 @@ function rekap(){app.className='w';
       $('#hg').click()}
     catch{out.innerHTML='<p class="no" role="alert">Tidak bisa terhubung ke server. Coba lagi, atau pakai pesan WhatsApp.</p>'}};
   $('#am').onclick=()=>ambil(false);
-  $('#hp').onclick=async()=>{try{const D=bersih(await unpack(new URL($('#lk').value.trim()).hash)),tk=$('#tk').value.trim()||store('kk-tk-'+D.id)||'';
+  $('#hp').onclick=async()=>{try{const D=await bacaD(new URL($('#lk').value.trim()).hash),tk=$('#tk').value.trim()||store('kk-tk-'+D.id)||'';
     if(!D.id||!confirm('Hapus semua hasil siswa untuk ujian ini dari server? Ini tidak bisa dibatalkan.'))return;
     const r=await fetch('/api/hapus',{method:'POST',body:JSON.stringify({id:D.id,tk})});$('#hs').innerHTML=r.ok?'<p class="ok">Data ujian dihapus dari server.</p>':'<p class="no" role="alert">Gagal menghapus. Periksa kunci guru.</p>'}catch{$('#hs').innerHTML='<p class="no" role="alert">Gagal menghapus.</p>'}};
   $('#au').onchange=e=>{clearInterval(ar);if(e.target.checked){ambil(false);ar=setInterval(()=>ambil(true),15000)}};
   $('#hg').onclick=async()=>{const out=$('#hs');let D;
-    try{D=bersih(await unpack(new URL($('#lk').value.trim()).hash))}catch{out.innerHTML='<p class="no" role="alert">Link ujian tidak terbaca.</p>';return}
+    try{D=await bacaD(new URL($('#lk').value.trim()).hash)}catch{out.innerHTML='<p class="no" role="alert">Link ujian tidak terbaca.</p>';return}
     const mp=new Map();for(const m of $('#ps').value.matchAll(/KK1\|([^|\n]*)\|(\d+|-)\|(\d+)\|(\d+)\|([A-E~-]*)/g))mp.set(m[1].trim(),{n:m[1].trim(),men:+m[3],pd:+m[4],j:m[5]});
     const R=[...mp.values()],n=R.length;
     if(!n){out.innerHTML='<p class="no" role="alert">Belum ada hasil siswa yang terbaca. Tempel pesan yang berisi baris berawalan KK1|.</p>';return}
@@ -243,7 +254,7 @@ function rekap(){app.className='w';
     const B=pgi.map((i,c)=>{const q=D.s[i],col=R.map(r=>r.b[c]),p=avg(col),d=n>1?avg(Up.map(u=>col[u]))-avg(Lo.map(u=>col[u])):0,cnt=q.o.map((_,o)=>R.filter(r=>r.j[i]===L[o]).length),z=[];
       if(n>=4&&d<0)z.push('Kunci mungkin keliru atau soal membingungkan: siswa pintar lebih banyak salah.');else if(n>=4&&d<.2)z.push('Kurang membedakan siswa yang paham dan belum paham.');
       if(p>.9)z.push(`Terlalu mudah (${Math.round(p*100)}% benar).`);if(p<.3)z.push(`Sukar, hanya ${Math.round(p*100)}% benar.`);
-      cnt.forEach((c,o)=>{if(o===q.k)return;if(c===0&&n>=10)z.push(`Pilihan ${L[o]} tidak ada yang memilih, ganti pengecoh.`);else if(c>cnt[q.k]&&c>=3)z.push(`Pilihan ${L[o]} lebih banyak dipilih daripada kunci, periksa soalnya.`)});
+      cnt.forEach((c,o)=>{if(o===q.k||q.bs)return;if(c===0&&n>=10)z.push(`Pilihan ${L[o]} tidak ada yang memilih, ganti pengecoh.`);else if(c>cnt[q.k]&&c>=3)z.push(`Pilihan ${L[o]} lebih banyak dipilih daripada kunci, periksa soalnya.`)});
       return{no:i+1,q,p,d,cnt,z}});
     const tps=[...new Set(pgi.map(i=>D.s[i].tp).filter(Boolean))],amb=D.kkm,st=pc=>pc>=amb?(pc>=86?'plus':'ok'):pc>40?'bim':'int',lgk=l=>l<=2?'LOTS':l==3?'MOTS':'HOTS';
     R.forEach(r=>{r.tp={};tps.forEach(t=>{const c=pgi.map((i,j)=>D.s[i].tp===t?j:-1).filter(j=>j>=0);r.tp[t]={pc:Math.round(100*avg(c.map(j=>r.b[j]))),n:c.length}})});
@@ -258,7 +269,7 @@ function rekap(){app.className='w';
     ${n<30?`<p class="w">Peserta kurang dari 30, jadi analisis butir bersifat indikatif (kelompok atas dan bawah masing-masing ${k} siswa).</p>`:''}
     ${sulit.length?`<h3>Soal yang paling banyak salah</h3>`+sulit.map(x=>`<p>No. ${x.no} ${esc(x.q.t.slice(0,60))}: ${Math.round(x.p*100)}% benar</p>`).join(''):''}
     ${tpH}${lvH}<h3>Nilai siswa</h3><div class="sc"><table><tr><th>Nama</th><th>Nilai</th><th>Status</th><th>Menit</th><th>Pindah halaman</th><th>Remedial</th>${tps.map(t=>`<th>${esc(t)}</th>`).join('')}<th></th></tr>${R.map((r,ri)=>`<tr><td>${esc(r.n)}</td><td><b>${r.sk??'-'}</b></td><td class="${r.sk==null?'w':r.sk>=D.kkm?'ok':'no'}">${r.sk==null?'Essay':r.sk>=D.kkm?'Tuntas':'Remedial'}</td><td>${r.men}</td><td class="${r.pd>2?'w':''}">${r.pd}x</td><td>${REM[r.n]??'-'}</td>${tps.map(t=>`<td class="${{plus:'ok',ok:'ok',bim:'w',int:'no'}[st(r.tp[t].pc)]}">${r.tp[t].pc}%</td>`).join('')}<td><button class="s" data-pr="${ri}">Cetak</button></td></tr>`).join('')}</table></div>
-    <h3>Analisis butir soal</h3><div class="sc"><table><tr><th>No</th><th>Soal</th><th>Benar</th><th>Pemilih per opsi (✓ kunci)</th><th>Catatan</th></tr>${B.map(x=>`<tr><td>${x.no}</td><td>${esc(x.q.t.slice(0,50))}</td><td>${Math.round(x.p*100)}%</td><td>${x.cnt.map((c,o)=>`${L[o]}${o===x.q.k?'✓':''} ${c}`).join(', ')}</td><td class="w">${x.z.map(esc).join(' ')||'<span class="ok">Baik</span>'}</td></tr>`).join('')}</table></div>
+    <h3>Analisis butir soal</h3><div class="sc"><table><tr><th>No</th><th>Soal</th><th>Benar</th><th>Pemilih per opsi (✓ kunci)</th><th>Catatan</th></tr>${B.map(x=>`<tr><td>${x.no}</td><td>${esc(x.q.t.slice(0,50))}</td><td>${Math.round(x.p*100)}%</td><td>${x.cnt.map((c,o)=>`${x.q.bs?x.q.o[o]:L[o]}${o===x.q.k?'✓':''} ${c}`).join(', ')}</td><td class="w">${x.z.map(esc).join(' ')||'<span class="ok">Baik</span>'}</td></tr>`).join('')}</table></div>
     ${esH?'<h3>Jawaban essay</h3>'+esH:''}<h3>Data untuk Excel</h3><textarea id="tsv" rows="5" readonly>${esc(tsv)}</textarea><button id="cp">Salin data</button>
     <h3>Cetak laporan</h3><button class="p" id="pk">Cetak laporan kelas</button><button id="ps2">Cetak laporan semua siswa (1 halaman per siswa)</button><p class="m">Pada dialog cetak pilih "Simpan sebagai PDF" bila ingin membagikan berkasnya. Isi data kop di atas sebelum mencetak.</p>`;
     $('#cp').onclick=async e=>{try{await navigator.clipboard.writeText(tsv);e.target.textContent='Tersalin ✓'}catch{$('#tsv').select()}};
@@ -273,7 +284,7 @@ function siswa(D){
   const ld=n=>{try{return JSON.parse(store(BASE+'|'+n))}catch{}};
   const sv=()=>{store(BASE+'|'+S.nama,JSON.stringify(S));store(BASE+'|*',S.nama)};
   const nilai=(ids,jw)=>{const pg=ids.filter(i=>!D.s[i].e);return pg.length?Math.round(100*pg.filter(i=>jw[i]===D.s[i].k).length/pg.length):null};
-  const acakOp=()=>D.s.map(q=>acak(q.o.map((_,i)=>i)));
+  const acakOp=()=>D.s.map(q=>q.bs?[0,1]:acak(q.o.map((_,i)=>i)));
   const QK=BASE+'|q',antri=()=>{try{return JSON.parse(store(QK))||[]}catch{return[]}},enq=p=>store(QK,JSON.stringify([...antri(),p]));
   const ksTxt=()=>!D.id?'':store(BASE+'|gg')?'<span class="w">Server menolak hasil. Gunakan tombol WhatsApp di bawah.</span>':antri().length?'<span class="w">Hasil belum terkirim ke guru. Akan dicoba lagi otomatis saat ada sinyal. Tombol WhatsApp bisa dipakai sebagai cadangan.</span>':'<span class="ok">✓ Hasil sudah terkirim ke guru.</span>';
   let fl=0;
@@ -312,7 +323,7 @@ function siswa(D){
     <p class="m" style="margin:.2rem 0">Berwarna: sudah dijawab. Garis putus-putus: ragu-ragu.</p>
     ${S.pindah?`<p class="w" role="alert">Kamu pindah halaman ${S.pindah} kali. Ini dilaporkan ke guru.</p>`:''}
     <h2 class="q">${esc(q.t)}</h2>
-    ${q.e?`<textarea id="es" rows="8" maxlength="2000" placeholder="Tulis jawabanmu di sini">${esc(S.jw[x]||'')}</textarea><p class="m"><span id="sv">Tersimpan otomatis</span>. Jawaban essay dinilai oleh guru.</p>`:S.op[x].map((oi,n)=>`<button class="q ${S.jw[x]===oi?'on':''}" data-n="${oi}" aria-pressed="${S.jw[x]===oi}">${L[n]}. ${esc(q.o[oi])}</button>`).join('')}
+    ${q.e?`<textarea id="es" rows="8" maxlength="2000" placeholder="Tulis jawabanmu di sini">${esc(S.jw[x]||'')}</textarea><p class="m"><span id="sv">Tersimpan otomatis</span>. Jawaban essay dinilai oleh guru.</p>`:S.op[x].map((oi,n)=>`<button class="q ${S.jw[x]===oi?'on':''}" data-n="${oi}" aria-pressed="${S.jw[x]===oi}">${q.bs?'':L[n]+'. '}${esc(q.o[oi])}</button>`).join('')}
     <button class="s ${S.ragu&&S.ragu[x]?'on':''}" id="rg" aria-pressed="${!!(S.ragu&&S.ragu[x])}">⚑ ${S.ragu&&S.ragu[x]?'Hapus tanda ragu-ragu':'Tandai ragu-ragu'}</button>
     <div class="row"><button id="pv" ${S.i?'':'disabled'}>‹ Sebelumnya</button><button class="p" id="nx">${last?'Kirim jawaban':'Lanjut ›'}</button></div>`;
     app.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{S.jw[x]=+b.dataset.n;sv();ujian()});
@@ -368,6 +379,6 @@ function siswa(D){
 
 /* ---- router ---- */
 (async()=>{const h=location.hash;if(h==='#rekap')return rekap();
-  let D=null;try{D=bersih(await unpack(h))}catch{}
+  let D=null;try{D=await bacaD(h)}catch{if(/^#k=/.test(h)){app.innerHTML='<h1>Ujian tidak bisa dimuat</h1><p>Periksa internet lalu muat ulang halaman. Jika tetap gagal, hubungi gurumu.</p><button class="p" onclick="location.reload()">Muat ulang</button>';return}}
   D?siswa(D):guru()})();
 </script></body></html>
