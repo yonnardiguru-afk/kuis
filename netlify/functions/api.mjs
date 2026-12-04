@@ -20,7 +20,7 @@ export default async (req) => {
   if (req.method !== "POST") return J({ e: "metode" }, 405);
 
   const raw = await req.text();
-  if (raw.length > 60000) return J({ e: "terlalu besar" }, 413);
+  if (raw.length > (p === "daftar" ? 250000 : 60000)) return J({ e: "terlalu besar" }, 413);
   let b;
   try { b = JSON.parse(raw); } catch { return J({ e: "data" }, 400); }
   if (!b || typeof b.id !== "string" || !/^[a-z0-9]{6,16}$/.test(b.id)) return J({ e: "id" }, 400);
@@ -39,12 +39,15 @@ export default async (req) => {
         if (e && Date.now() - e.t > SIMPAN_HARI * 864e5) await hapusUjian(st, key.slice(6));
       }
     } catch {}
-    await st.setJSON(mk, { h: await sha(b.tk), t: Date.now() });
+    // soal disimpan agar siswa cukup memakai link pendek (#k=kode)
+    const d = b.d && typeof b.d === "object" && Array.isArray(b.d.s) && JSON.stringify(b.d).length < 200000 ? b.d : null;
+    await st.setJSON(mk, { h: await sha(b.tk), t: Date.now(), d });
     return J({ ok: 1 });
   }
 
   const ex = await st.get(mk, { type: "json" });
   if (!ex) return J({ e: "ujian tidak terdaftar" }, 404);
+  if (p === "buka") return ex.d ? J({ d: ex.d }) : J({ e: "tidak ada" }, 404);
 
   if (p === "kirim") {
     const nama = String(b.nama || "").replace(/[|\n\r]/g, " ").trim().slice(0, 60);
@@ -85,4 +88,4 @@ export default async (req) => {
   return J({ e: "tidak ada" }, 404);
 };
 
-export const config = { path: ["/api/ping", "/api/daftar", "/api/kirim", "/api/ambil", "/api/hapus"] };
+export const config = { path: ["/api/ping", "/api/daftar", "/api/kirim", "/api/ambil", "/api/hapus", "/api/buka"] };
